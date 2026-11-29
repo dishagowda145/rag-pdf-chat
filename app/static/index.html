@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat with your PDF</title>
+<style>
+:root{
+  --paper:#F4F6FB; --surface:#FFFFFF; --ink:#1A2140; --muted:#68708F; --line:#DCE1EE;
+  --indigo:#3B4CDB; --indigo-ink:#FFFFFF; --mark:#FFD84A; --mark-ink:#3A2F00;
+  --user:#3B4CDB; --user-ink:#FFFFFF; --bot:#FFFFFF; --err:#B3261E; --err-bg:#FDECEA;
+  --shadow:0 1px 2px rgba(26,33,64,.06),0 8px 24px rgba(26,33,64,.07);
+  --serif:Georgia,"Iowan Old Style","Palatino Linotype",serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --paper:#0F1426; --surface:#171E38; --ink:#E8ECFA; --muted:#9AA3C4; --line:#28315A;
+    --indigo:#7B8BFF; --indigo-ink:#0F1426; --mark:#FFD84A; --mark-ink:#2B2300;
+    --user:#4A5BE8; --user-ink:#FFFFFF; --bot:#171E38; --err:#FFB4AB; --err-bg:#3A1B1B;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.5}
+button,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--indigo);outline-offset:2px}
+
+.app{display:grid;grid-template-columns:340px 1fr;height:100%}
+.side{padding:28px 24px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:22px;overflow:auto}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{width:40px;height:48px;flex:none}
+.brand h1{margin:0;font-family:var(--serif);font-size:23px;line-height:1.15;font-weight:700;letter-spacing:-.01em}
+.lead{margin:0;color:var(--muted);font-size:15px}
+
+.drop{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:26px 18px;border:2px dashed var(--line);border-radius:16px;background:var(--surface);cursor:pointer;transition:border-color .15s,background .15s}
+.drop:hover,.drop.over{border-color:var(--indigo);background:color-mix(in srgb,var(--indigo) 7%,var(--surface))}
+.drop strong{font-size:16px}
+.drop span{color:var(--muted);font-size:14px}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.drop:focus-within{outline:3px solid var(--indigo);outline-offset:2px}
+.drop svg{width:34px;height:34px;color:var(--indigo)}
+
+.sheet{display:none;position:relative;background:var(--surface);border:1px solid var(--line);border-radius:6px 22px 6px 6px;padding:18px 18px 16px;box-shadow:var(--shadow)}
+.sheet.on{display:block}
+.sheet::before{content:"";position:absolute;left:18px;top:36px;width:130px;height:11px;background:var(--mark);opacity:.75;border-radius:2px;z-index:0}
+.sheet .name{position:relative;z-index:1;font-family:var(--serif);font-weight:700;font-size:17px;word-break:break-word;margin:0 0 14px}
+.sheet .meta{margin:0;color:var(--muted);font-size:14px}
+.link{margin-top:12px;background:none;border:0;padding:0;color:var(--indigo);font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+
+.status{display:none;align-items:center;gap:10px;color:var(--muted);font-size:14px}
+.status.on{display:flex}
+.spin{width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--indigo);border-radius:50%;animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.main{display:flex;flex-direction:column;min-width:0;height:100%}
+.chat{flex:1;overflow:auto;padding:28px clamp(16px,5vw,64px);display:flex;flex-direction:column;gap:16px}
+.empty{margin:auto;max-width:440px;text-align:center;color:var(--muted)}
+.empty h2{font-family:var(--serif);font-size:26px;color:var(--ink);margin:0 0 8px}
+.empty p{margin:0}
+
+.msg{max-width:min(720px,92%);padding:12px 16px;border-radius:18px;box-shadow:var(--shadow);overflow-wrap:anywhere}
+.msg.user{align-self:flex-end;background:var(--user);color:var(--user-ink);border-bottom-right-radius:6px;white-space:pre-wrap}
+.msg.bot{align-self:flex-start;background:var(--bot);border:1px solid var(--line);border-bottom-left-radius:6px;font-family:var(--serif);font-size:17px;line-height:1.6}
+.msg.bot .txt{white-space:pre-wrap}
+.msg.bot code{font-family:ui-monospace,Consolas,monospace;font-size:.9em;background:var(--paper);padding:1px 5px;border-radius:4px}
+.msg.err{align-self:flex-start;background:var(--err-bg);color:var(--err);border:1px solid var(--err);font-size:15px}
+.src{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;font-family:var(--sans);font-size:13px;color:var(--muted);align-items:center}
+.chip{background:var(--mark);color:var(--mark-ink);padding:1px 9px;border-radius:3px;font-weight:600}
+.fast{margin-left:auto}
+.sugg{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;font-family:var(--sans)}
+.sugg button{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:6px 14px;cursor:pointer;font-size:14px}
+.sugg button:hover{border-color:var(--indigo);color:var(--indigo)}
+.dots{display:inline-flex;gap:5px;padding:4px 0}
+.dots i{width:8px;height:8px;border-radius:50%;background:var(--muted);animation:b 1s infinite ease-in-out}
+.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes b{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-4px)}}
+
+.composer{padding:14px clamp(16px,5vw,64px) 20px;border-top:1px solid var(--line);background:var(--paper)}
+.box{display:flex;gap:10px;align-items:flex-end;max-width:860px;margin:0 auto;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:8px 8px 8px 16px;box-shadow:var(--shadow)}
+.box:focus-within{border-color:var(--indigo)}
+textarea{flex:1;border:0;background:transparent;resize:none;max-height:140px;padding:8px 0;outline:none;line-height:1.4}
+textarea:disabled{cursor:not-allowed}
+.send{flex:none;width:44px;height:44px;border:0;border-radius:14px;background:var(--indigo);color:var(--indigo-ink);cursor:pointer;display:grid;place-items:center}
+.send:disabled{opacity:.4;cursor:not-allowed}
+.send svg{width:20px;height:20px}
+.hint{max-width:860px;margin:8px auto 0;color:var(--muted);font-size:13px}
+
+@media (max-width:820px){
+  .app{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  .side{border-right:0;border-bottom:1px solid var(--line);padding:16px;gap:14px;max-height:48vh}
+  .lead{display:none}
+  .drop{padding:16px}
+  .side:has(.sheet.on) .drop{display:none}
+  .main{min-height:0}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.spin{animation:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 40 48" aria-hidden="true">
+        <path d="M3 3h24l10 10v32H3z" fill="var(--surface)" stroke="var(--ink)" stroke-width="2.4" stroke-linejoin="round"/>
+        <path d="M27 3v10h10" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linejoin="round"/>
+        <rect x="9" y="22" width="22" height="7" rx="1.5" fill="var(--mark)"/>
+        <path d="M9 18h14M9 35h20M9 40h12" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>
+      <h1>Chat with<br>your PDF</h1>
+    </div>
+    <p class="lead">Upload a document, then ask questions. Every answer comes from your file and shows the page it was found on.</p>
+
+    <label class="drop" id="drop">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+      <strong>Choose a PDF</strong>
+      <span>or drop it here</span>
+      <input type="file" id="file" accept="application/pdf,.pdf">
+    </label>
+
+    <div class="status" id="status" role="status"><div class="spin"></div><span>Reading your PDF. The first upload can take a minute.</span></div>
+
+    <div class="sheet" id="sheet">
+      <p class="name" id="docName"></p>
+      <p class="meta" id="docMeta"></p>
+      <button class="link" id="reset" type="button">Use a different PDF</button>
+    </div>
+  </aside>
+
+  <section class="main">
+    <div class="chat" id="chat" aria-live="polite">
+      <div class="empty" id="empty">
+        <h2>Your document, in conversation</h2>
+        <p>Choose a PDF on the left. When it is ready, ask anything about it.</p>
+      </div>
+    </div>
+    <div class="composer">
+      <div class="box">
+        <textarea id="q" rows="1" placeholder="Upload a PDF to start asking" disabled aria-label="Your question"></textarea>
+        <button class="send" id="send" type="button" disabled aria-label="Send question">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </div>
+      <div class="hint">Press Enter to send, Shift+Enter for a new line.</div>
+    </div>
+  </section>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const chat = $('#chat'), q = $('#q'), send = $('#send'), fileIn = $('#file');
+let docId = null, busy = false;
+
+function esc(t){return t.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function fmt(t){
+  let h = esc(t);
+  h = h.replace(/\\(.+?)\\/g,'<strong>$1</strong>').replace(/([^]+)`/g,'<code>$1</code>').replace(/^[-*] /gm,'\u2022 ');
+  return h;
+}
+function scrollDown(){chat.scrollTop = chat.scrollHeight}
+function clearEmpty(){const e=$('#empty'); if(e) e.remove()}
+
+function addUser(text){
+  clearEmpty();
+  const d=document.createElement('div'); d.className='msg user'; d.textContent=text; chat.appendChild(d); scrollDown();
+}
+function addBot(text, pages, cached){
+  const d=document.createElement('div'); d.className='msg bot';
+  const t=document.createElement('div'); t.className='txt'; t.innerHTML=fmt(text); d.appendChild(t);
+  if((pages&&pages.length)||cached){
+    const s=document.createElement('div'); s.className='src';
+    if(pages&&pages.length){
+      const l=document.createElement('span'); l.textContent=pages.length>1?'Found on pages':'Found on page'; s.appendChild(l);
+      pages.forEach(p=>{const c=document.createElement('span'); c.className='chip'; c.textContent=p; s.appendChild(c)});
+    }
+    if(cached){const f=document.createElement('span'); f.className='fast'; f.textContent='Instant answer from cache'; s.appendChild(f)}
+    d.appendChild(s);
+  }
+  chat.appendChild(d); scrollDown(); return d;
+}
+function addError(text){
+  const d=document.createElement('div'); d.className='msg err'; d.setAttribute('role','alert'); d.textContent=text; chat.appendChild(d); scrollDown();
+}
+function addTyping(){
+  const d=document.createElement('div'); d.className='msg bot'; d.innerHTML='<div class="dots" aria-label="Thinking"><i></i><i></i><i></i></div>'; chat.appendChild(d); scrollDown(); return d;
+}
+function addSuggestions(host){
+  const wrap=document.createElement('div'); wrap.className='sugg';
+  ['What is this document about?','Summarize it in 3 points','What are the key skills or topics?'].forEach(s=>{
+    const b=document.createElement('button'); b.type='button'; b.textContent=s; b.onclick=()=>ask(s); wrap.appendChild(b);
+  });
+  host.appendChild(wrap);
+}
+
+function setReady(on){
+  q.disabled=!on; send.disabled=!on||busy;
+  q.placeholder = on ? 'Ask a question about your PDF' : 'Upload a PDF to start asking';
+}
+function setBusy(b){busy=b; send.disabled=b||!docId; if(!b && docId) q.focus()}
+
+async function errText(r){
+  if(r.status===404) return 'This PDF is no longer loaded, probably because the server restarted. Upload it again.';
+  if(r.status===422) return 'The app could not read that request. Check the PDF or the question and try again.';
+  try{const j=await r.json(); if(j.detail) return typeof j.detail==='string'?j.detail:'The request was not valid.'}catch(e){}
+  return 'The server hit an error. Check the terminal for the reason, then try again.';
+}
+
+async function upload(file){
+  if(!file) return;
+  if(!/\.pdf$/i.test(file.name)){ clearEmpty(); addError('Please choose a PDF file.'); return; }
+  $('#status').classList.add('on'); $('#sheet').classList.remove('on'); setReady(false);
+  const fd=new FormData(); fd.append('file',file);
+  try{
+    const r=await fetch('/upload',{method:'POST',body:fd});
+    if(!r.ok) throw new Error(await errText(r));
+    const d=await r.json(); docId=d.doc_id;
+    $('#docName').textContent=file.name;
+    $('#docMeta').textContent=d.chunks+' sections indexed and ready';
+    $('#sheet').classList.add('on');
+    chat.innerHTML='';
+    const host=addBot('Your PDF is ready. Ask me anything about it, or start with one of these.');
+    addSuggestions(host);
+    setReady(true); q.focus();
+  }catch(e){
+    docId=null; clearEmpty(); addError(e.message||'Upload failed. Is the server running?');
+  }finally{
+    $('#status').classList.remove('on'); fileIn.value='';
+  }
+}
+
+async function ask(text){
+  text=(text||q.value).trim();
+  if(!text||!docId||busy) return;
+  q.value=''; autosize(); addUser(text); setBusy(true);
+  const t=addTyping();
+  try{
+    const r=await fetch('/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({doc_id:docId,question:text})});
+    if(!r.ok) throw new Error(await errText(r));
+    const d=await r.json(); t.remove(); addBot(d.answer,d.source_pages,d.cached);
+  }catch(e){
+    t.remove(); addError(e.message||'Something went wrong. Try again.');
+  }finally{ setBusy(false) }
+}
+
+function autosize(){q.style.height='auto'; q.style.height=Math.min(q.scrollHeight,140)+'px'}
+
+fileIn.addEventListener('change',()=>upload(fileIn.files[0]));
+const drop=$('#drop');
+['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>upload(e.dataTransfer.files[0]));
+send.addEventListener('click',()=>ask());
+q.addEventListener('input',autosize);
+q.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();ask()}});
+$('#reset').addEventListener('click',()=>{
+  docId=null; setReady(false); $('#sheet').classList.remove('on');
+  chat.innerHTML='<div class="empty" id="empty"><h2>Your document, in conversation</h2><p>Choose a PDF on the left. When it is ready, ask anything about it.</p></div>';
+});
+</script>
+</body>
+</html>
